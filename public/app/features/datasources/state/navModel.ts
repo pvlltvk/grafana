@@ -72,17 +72,23 @@ export function buildNavModel(
     }
   };
 
-  addProTab(
-    {
-      active: false,
-      icon: 'lock',
-      id: `datasource-permissions-${dataSource.uid}`,
-      text: t('datasources.build-nav-model.ds-permissions.text.permissions', 'Permissions'),
-      url: `datasources/edit/${dataSource.uid}/permissions`,
-    },
-    featureEnabled('dspermissions.enforcement') &&
-      contextSrv.hasPermissionInMetadata(AccessControlAction.DataSourcesPermissionsRead, dataSource)
-  );
+  const permissionsTab: NavModelItem = {
+    active: false,
+    icon: 'lock',
+    id: `datasource-permissions-${dataSource.uid}`,
+    text: t('datasources.build-nav-model.ds-permissions.text.permissions', 'Permissions'),
+    url: `datasources/edit/${dataSource.uid}/permissions`,
+  };
+
+  // Once enforcement is on the tab is real, so neither the upsell badge nor the
+  // unlicensed bypass of the permission check applies.
+  if (featureEnabled('dspermissions.enforcement')) {
+    if (contextSrv.hasPermissionInMetadata(AccessControlAction.DataSourcesPermissionsRead, dataSource)) {
+      navModel.children!.push(permissionsTab);
+    }
+  } else {
+    addProTab(permissionsTab, false);
+  }
 
   addProTab(
     {
