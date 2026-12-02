@@ -198,6 +198,9 @@ func (ss *SqlStore) DeleteDataSource(ctx context.Context, cmd *datasources.Delet
 		}
 
 		if ds != nil {
+			// Callers clean up resource permissions by UID, which a delete by ID or name lacks.
+			cmd.UID = ds.UID
+
 			// Delete the data source
 			result, err := sess.Exec("DELETE FROM data_source WHERE org_id=? AND id=?", ds.OrgID, ds.ID)
 			if err != nil {

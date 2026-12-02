@@ -30,12 +30,14 @@ var DatasourceQueryActions = []string{
 	datasources.ActionQuery,
 }
 
+// DatasourceEditActions includes delete: the Kubernetes RBAC mapper treats the
+// edit action set as sufficient for delete, so the legacy actions must match.
 var DatasourceEditActions = slices.Concat(DatasourceQueryActions, []string{
 	datasources.ActionWrite,
+	datasources.ActionDelete,
 })
 
 var DatasourceAdminActions = slices.Concat(DatasourceEditActions, []string{
-	datasources.ActionDelete,
 	datasources.ActionPermissionsRead,
 	datasources.ActionPermissionsWrite,
 })

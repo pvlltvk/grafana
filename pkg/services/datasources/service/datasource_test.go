@@ -893,6 +893,35 @@ func TestIntegrationService_DeleteDataSource(t *testing.T) {
 
 		permissionSvc.AssertExpectations(t)
 	})
+
+	t.Run("should delete resource permissions when deleting by ID only", func(t *testing.T) {
+		sqlStore := db.InitTestDB(t) //nolint:staticcheck // legacy shared-DB test setup; migrate to NewTestStore
+		secretsService := secretsmng.SetupTestService(t, fakes.NewFakeSecretsStore())
+		secretsStore := secretskvs.NewSQLSecretsKVStore(sqlStore, secretsService, log.New("test.logger"))
+		quotaService := quotatest.New(false, nil)
+
+		permissionSvc := acmock.NewMockedPermissionsService()
+		permissionSvc.On("SetPermissions", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]accesscontrol.ResourcePermission{}, nil).Once()
+		cfg := &setting.Cfg{}
+		enableRBACManagedPermissions(t, cfg)
+		features := featuremgmt.WithFeatures()
+		dsRetriever := ProvideDataSourceRetriever(sqlStore, features)
+		dsService, err := ProvideService(sqlStore, secretsService, secretsStore, cfg, features, acmock.New(), permissionSvc, quotaService, &pluginstore.FakePluginStore{}, &pluginfakes.FakePluginClient{}, nil, dsRetriever)
+		require.NoError(t, err)
+
+		ds, err := dsService.AddDataSource(context.Background(), &datasources.AddDataSourceCommand{
+			OrgID: 1,
+			Name:  "test",
+			Type:  "test",
+		})
+		require.NoError(t, err)
+		permissionSvc.On("DeleteResourcePermissions", mock.Anything, int64(1), ds.UID).Return(nil).Once()
+
+		err = dsService.DeleteDataSource(context.Background(), &datasources.DeleteDataSourceCommand{ID: ds.ID, OrgID: 1})
+		require.NoError(t, err)
+
+		permissionSvc.AssertExpectations(t)
+	})
 }
 
 func TestService_NameScopeResolver(t *testing.T) {

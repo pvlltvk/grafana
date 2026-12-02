@@ -109,6 +109,11 @@ func setTeamMembership(t *testing.T, sqlStore *sqlstore.SQLStore, teamID, userID
 // what the assertion actually depends on.
 func queryScopes(t *testing.T, env *actestutil.DatasourcePermissionsEnv, userID int64) []string {
 	t.Helper()
+	return actionScopes(t, env, userID, datasources.ActionQuery)
+}
+
+func actionScopes(t *testing.T, env *actestutil.DatasourcePermissionsEnv, userID int64, action string) []string {
+	t.Helper()
 	ctx := context.Background()
 
 	teamIDs, _, err := env.TeamService.GetTeamIDsByUser(ctx, &team.GetTeamIDsByUserQuery{OrgID: testOrgID, UserID: userID})
@@ -122,7 +127,7 @@ func queryScopes(t *testing.T, env *actestutil.DatasourcePermissionsEnv, userID 
 
 	scopes := []string{}
 	for _, p := range perms {
-		if p.Action == datasources.ActionQuery {
+		if p.Action == action {
 			scopes = append(scopes, p.Scope)
 		}
 	}
@@ -273,5 +278,43 @@ func TestIntegrationDatasourcePermissionsService(t *testing.T) {
 		assert.NotContains(t, queryScopes(t, env, member.ID), scope,
 			"removing the membership should revoke the inherited grant")
 		assert.NotContains(t, queryScopes(t, env, outsider.ID), scope)
+	})
+
+	t.Run("Edit allows delete, Query does not, and grants do not leak across data sources", func(t *testing.T) {
+		env, sqlStore, ds := setupDatasourcePermissionsEnv(t)
+		ctx := context.Background()
+		store := datasourceservice.CreateStore(sqlStore, log.New("datasource-permissions-test"))
+		other, err := store.AddDataSource(ctx, &datasources.AddDataSourceCommand{
+			OrgID:  testOrgID,
+			Name:   "other",
+			Type:   "grafana-clickhouse-datasource",
+			Access: datasources.DS_ACCESS_PROXY,
+			URL:    "http://localhost:8123",
+		})
+		require.NoError(t, err)
+		scope := datasources.ScopeProvider.GetResourceScopeUID(ds.UID)
+		otherScope := datasources.ScopeProvider.GetResourceScopeUID(other.UID)
+
+		editor := createUser(t, env, "editor")
+		querier := createUser(t, env, "querier")
+		teamMember := createUser(t, env, "team-member")
+		tm, err := env.TeamService.CreateTeam(ctx, &team.CreateTeamCommand{Name: "editors", OrgID: testOrgID})
+		require.NoError(t, err)
+		setTeamMembership(t, sqlStore, tm.ID, teamMember.ID, true)
+
+		_, err = env.Permissions.SetUserPermission(ctx, testOrgID, accesscontrol.User{ID: editor.ID}, ds.UID, "Edit")
+		require.NoError(t, err)
+		_, err = env.Permissions.SetUserPermission(ctx, testOrgID, accesscontrol.User{ID: querier.ID}, ds.UID, "Query")
+		require.NoError(t, err)
+		_, err = env.Permissions.SetTeamPermission(ctx, testOrgID, tm.ID, ds.UID, "Edit")
+		require.NoError(t, err)
+
+		for _, id := range []int64{editor.ID, teamMember.ID} {
+			scopes := actionScopes(t, env, id, datasources.ActionDelete)
+			assert.Contains(t, scopes, scope)
+			assert.NotContains(t, scopes, otherScope)
+		}
+		assert.Empty(t, actionScopes(t, env, querier.ID, datasources.ActionDelete))
+		assert.NotContains(t, actionScopes(t, env, editor.ID, datasources.ActionPermissionsWrite), scope)
 	})
 }
